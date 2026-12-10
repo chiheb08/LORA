@@ -10,7 +10,8 @@ On the recorded run, four questions the model had never practiced came back with
 |---|---|
 | `lora_tutorial_and_implementation.ipynb` | Tutorial from the math through a toy network, then the real model in section 8. Section 8 already contains the printed before/after from the run. |
 | `lora_real_llm_demo.py` | The script section 8 executes. Loads the model, prints baseline answers, trains the add-on, prints the same questions again. |
-| `lora_real_llm_documentation.md` | Step-by-step account of that script, including the three places the behavior actually changes. |
+| `lora_real_llm_documentation.md` | Plain walkthrough of that script: load the model, ask, add LoRA, practice, ask again. |
+| `junior_explanation.md` | The same story written for someone new to fine-tuning: what the model lacked, what it can do now, and each step of the script. |
 
 ## How a reply is produced
 

@@ -1,0 +1,7 @@
+Chat is installed.
+
+On Docker Desktop open:
+  http://localhost:{{ .Values.service.nodePort }}
+
+The dropdown lists the models in values.yaml. The first one loads at startup.
+Choosing another model unloads the current one and loads the one you picked.

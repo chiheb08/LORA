@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chat</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #121417;
+      --panel: #1c2026;
+      --line: #2c333c;
+      --text: #e7ecf1;
+      --muted: #9aa6b2;
+      --user: #243044;
+      --bot: #1a2420;
+      --accent: #8fd0a8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 16px/1.45 "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px 16px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+    header > div:last-child { flex: 1 1 220px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+    p { margin: 0; color: var(--muted); font-size: 14px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    select {
+      width: 100%;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    #log {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 8px 0 16px;
+    }
+    .msg {
+      max-width: 90%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      white-space: pre-wrap;
+    }
+    .user { align-self: flex-end; background: var(--user); }
+    .bot { align-self: flex-start; background: var(--bot); border: 1px solid var(--line); }
+    form { display: flex; gap: 8px; }
+    textarea {
+      flex: 1;
+      resize: vertical;
+      min-height: 52px;
+      max-height: 160px;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      font: inherit;
+    }
+    button {
+      background: var(--accent);
+      color: #102117;
+      border: 0;
+      border-radius: 8px;
+      padding: 0 16px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { min-height: 20px; color: var(--muted); font-size: 13px; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Chat</h1>
+        <p id="status">Loading the model list…</p>
+      </div>
+      <div>
+        <label for="model">Model</label>
+        <select id="model"></select>
+      </div>
+    </header>
+    <div id="log"></div>
+    <form id="form">
+      <textarea id="message" placeholder="Ask something" required></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </main>
+  <script>
+    const modelSelect = document.querySelector("#model");
+    const status = document.querySelector("#status");
+    const log = document.querySelector("#log");
+    const form = document.querySelector("#form");
+    const messageBox = document.querySelector("#message");
+    const send = document.querySelector("#send");
+
+    function addMessage(kind, text) {
+      const node = document.createElement("div");
+      node.className = "msg " + kind;
+      node.textContent = text;
+      log.appendChild(node);
+      log.scrollTop = log.scrollHeight;
+      return node;
+    }
+
+    async function loadModels() {
+      const response = await fetch("/api/models");
+      const data = await response.json();
+      modelSelect.replaceChildren();
+      for (const model of data.models) {
+        const option = document.createElement("option");
+        option.value = model.id;
+        option.textContent = model.label;
+        if (model.id === data.current) option.selected = true;
+        modelSelect.appendChild(option);
+      }
+      status.textContent = data.current
+        ? "Ready on " + data.device + ". Answers appear as the model writes them."
+        : "The first model is still loading. The first send waits for that.";
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = messageBox.value.trim();
+      if (!message) return;
+      const selected = modelSelect.options[modelSelect.selectedIndex];
+      addMessage("user", message);
+      messageBox.value = "";
+      send.disabled = true;
+      modelSelect.disabled = true;
+      status.textContent = "Asking " + selected.textContent + "…";
+      const reply = addMessage("bot", "");
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: selected.value, message }),
+        });
+        if (!response.ok) {
+          const detail = await response.text();
+          reply.textContent = response.status + " " + detail;
+          return;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          reply.textContent += decoder.decode(chunk.value, { stream: true });
+          log.scrollTop = log.scrollHeight;
+        }
+        status.textContent = "Ready.";
+      } catch (error) {
+        reply.textContent = String(error);
+        status.textContent = "The request failed.";
+      } finally {
+        send.disabled = false;
+        modelSelect.disabled = false;
+        messageBox.focus();
+      }
+    });
+
+    loadModels().catch((error) => {
+      status.textContent = "Could not load the model list. " + error;
+    });
+  </script>
+</body>
+</html>

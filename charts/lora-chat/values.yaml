@@ -1,0 +1,49 @@
+image:
+  repository: lora-chat
+  tag: local
+  pullPolicy: IfNotPresent
+  # Names of imagePullSecrets, when the image is in a private registry such as JFrog.
+  pullSecrets: []
+
+service:
+  type: NodePort
+  port: 8000
+  nodePort: 30080
+
+# The first entry is loaded when the pod starts.
+# Choosing another entry in the page unloads the current model and loads that one.
+models:
+  - id: qwen-oncall
+    label: Qwen on-call sheet
+    modelId: Qwen/Qwen2.5-0.5B-Instruct
+    adapter: /output/lora-oncall-kept/adapter
+  - id: qwen-instruct
+    label: Qwen 2.5 0.5B Instruct
+    modelId: Qwen/Qwen2.5-0.5B-Instruct
+    adapter: ""
+  - id: qwen-base
+    label: Qwen 2.5 0.5B base
+    modelId: Qwen/Qwen2.5-0.5B
+    adapter: ""
+
+# Read-only disk with the trained adapter. Empty leaves the chat on the base models.
+adapter:
+  existingClaim: lora-oncall-kept-output
+  mountPath: /output
+
+# Empty host means the chat does not send traces.
+# The Secret is filled from Vault path lora/chat/langfuse. The chat process
+# still reads public and secret. It does not talk to Vault.
+langfuse:
+  host: ""
+  existingSecret: langfuse-chat-keys
+  publicKeyKey: public
+  secretKeyKey: secret
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi

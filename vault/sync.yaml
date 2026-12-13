@@ -1,0 +1,218 @@
+# ServiceAccounts the operator uses to log into Vault. The chat process
+# does not use these accounts. It keeps reading a normal Kubernetes Secret.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lora-chat
+  namespace: default
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lora-train
+  namespace: default
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lora-langfuse
+  namespace: langfuse
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lora-jfrog
+  namespace: jfrog
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultConnection
+metadata:
+  name: vault
+  namespace: default
+spec:
+  address: http://vault.vault.svc.cluster.local:8200
+  skipTLSVerify: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultConnection
+metadata:
+  name: vault
+  namespace: langfuse
+spec:
+  address: http://vault.vault.svc.cluster.local:8200
+  skipTLSVerify: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultConnection
+metadata:
+  name: vault
+  namespace: jfrog
+spec:
+  address: http://vault.vault.svc.cluster.local:8200
+  skipTLSVerify: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: lora-chat
+  namespace: default
+spec:
+  vaultConnectionRef: vault
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: lora-chat
+    serviceAccount: lora-chat
+    audiences:
+      - vault
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: lora-train
+  namespace: default
+spec:
+  vaultConnectionRef: vault
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: lora-train
+    serviceAccount: lora-train
+    audiences:
+      - vault
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: lora-langfuse
+  namespace: langfuse
+spec:
+  vaultConnectionRef: vault
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: lora-langfuse
+    serviceAccount: lora-langfuse
+    audiences:
+      - vault
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: lora-jfrog
+  namespace: jfrog
+spec:
+  vaultConnectionRef: vault
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: lora-jfrog
+    serviceAccount: lora-jfrog
+    audiences:
+      - vault
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: langfuse-chat
+  namespace: default
+spec:
+  vaultAuthRef: lora-chat
+  mount: lora
+  type: kv-v2
+  path: chat/langfuse
+  refreshAfter: 60s
+  destination:
+    name: langfuse-chat-keys
+    create: true
+    overwrite: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: langfuse-app
+  namespace: langfuse
+spec:
+  vaultAuthRef: lora-langfuse
+  mount: lora
+  type: kv-v2
+  path: langfuse/app
+  refreshAfter: 60s
+  destination:
+    name: vault-langfuse-app
+    create: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: langfuse-postgres
+  namespace: langfuse
+spec:
+  vaultAuthRef: lora-langfuse
+  mount: lora
+  type: kv-v2
+  path: langfuse/postgres
+  refreshAfter: 60s
+  destination:
+    name: vault-langfuse-postgres
+    create: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: langfuse-redis
+  namespace: langfuse
+spec:
+  vaultAuthRef: lora-langfuse
+  mount: lora
+  type: kv-v2
+  path: langfuse/redis
+  refreshAfter: 60s
+  destination:
+    name: vault-langfuse-redis
+    create: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: langfuse-clickhouse
+  namespace: langfuse
+spec:
+  vaultAuthRef: lora-langfuse
+  mount: lora
+  type: kv-v2
+  path: langfuse/clickhouse
+  refreshAfter: 60s
+  destination:
+    name: vault-langfuse-clickhouse
+    create: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: langfuse-s3
+  namespace: langfuse
+spec:
+  vaultAuthRef: lora-langfuse
+  mount: lora
+  type: kv-v2
+  path: langfuse/s3
+  refreshAfter: 60s
+  destination:
+    name: vault-langfuse-s3
+    create: true
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: artifactory
+  namespace: jfrog
+spec:
+  vaultAuthRef: lora-jfrog
+  mount: lora
+  type: kv-v2
+  path: jfrog/artifactory
+  refreshAfter: 60s
+  destination:
+    name: vault-artifactory
+    create: true

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: lora-chat
+description: Chat page for the models in the dropdown. One model is loaded at a time.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

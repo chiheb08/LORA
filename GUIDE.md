@@ -1,0 +1,351 @@
+# The whole project, in order
+
+This laptop runs a small chat model. The model already knows ordinary things. It does not know a private on-call sheet, so we teach a thin add-on that sheet, then ask it questions in a web page. Around that page sit the tools that store the packages, the passwords, the questions people asked, and the health of the machine.
+
+Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up.
+
+## 1. Every piece, in one picture
+
+```mermaid
+flowchart TB
+  you[You]
+
+  subgraph laptop[The laptop]
+    docker[Docker Desktop]
+    k8s[Kubernetes]
+    helm[Helm]
+  end
+
+  subgraph teach[Teach the sheet]
+    hf[Hugging Face]
+    qwen[Qwen, the original model]
+    job[Training job]
+    cache[(Disk: the downloaded model)]
+    addon[(Disk: the add-on)]
+  end
+
+  subgraph ask[Ask a question]
+    chat[Chat page]
+  end
+
+  subgraph memory[Remember the questions]
+    langfuse[Langfuse]
+    pg[(PostgreSQL)]
+    redis[(Redis)]
+    clickhouse[(ClickHouse)]
+    zookeeper[ZooKeeper]
+    minio[(MinIO)]
+  end
+
+  subgraph health[Watch the machine]
+    prometheus[Prometheus]
+    grafana[Grafana]
+  end
+
+  subgraph shelf[Keep the packages]
+    images[Train image and chat image]
+    charts[Train chart and chat chart]
+    artifactory[Artifactory]
+    artdb[(Artifactory database)]
+  end
+
+  subgraph lock[Keep the passwords]
+    vault[Vault]
+    operator[Secrets operator]
+  end
+
+  you --> chat
+  you --> langfuse
+  you --> grafana
+  you --> artifactory
+  you --> vault
+
+  docker --> k8s
+  helm --> k8s
+  k8s --> job
+  k8s --> chat
+  k8s --> langfuse
+  k8s --> grafana
+  k8s --> artifactory
+  k8s --> vault
+
+  hf --> cache
+  qwen --> job
+  cache --> job
+  job --> addon
+  addon --> chat
+
+  chat --> langfuse
+  langfuse --> pg
+  langfuse --> redis
+  langfuse --> clickhouse
+  clickhouse --> zookeeper
+  langfuse --> minio
+
+  k8s --> prometheus
+  prometheus --> grafana
+
+  images --> artifactory
+  charts --> artifactory
+  artifactory --> artdb
+
+  vault --> operator
+  operator --> chat
+```
+
+Kubernetes is the floor. Helm is how most of the boxes get placed on that floor. The arrows into Artifactory are copies of the images and the charts. The arrow from the operator into the chat is the Langfuse keys, copied out of Vault into the secret the chat already reads.
+
+## 2. What each piece is
+
+| Piece | In one sentence |
+|---|---|
+| You | The person who asks a question, or opens one of the web pages. |
+| Docker Desktop | The program on the Mac that runs containers, and that runs Kubernetes. |
+| Kubernetes | The system that keeps each program running, restarts it if it dies, and gives it a disk and an address. |
+| Helm | The tool that installs a program from a package called a chart, using a settings file. |
+| Hugging Face | The website the training job downloads the original model from. |
+| Qwen | The original chat model, Qwen2.5-0.5B-Instruct. Its numbers stay locked. |
+| Training job | One run that practices the on-call sheet. When it finishes, it stops. It is not left running. |
+| Model disk | The disk that keeps the downloaded Qwen files, so the next run does not download them again. |
+| Add-on disk | The disk that keeps the trained add-on. The chat reads it. |
+| LoRA add-on | The small extra piece that learned the sheet. About 0.22% of the model's numbers. |
+| Chat page | The web page with a box and a dropdown. One model is loaded at a time. |
+| Train image | The container that knows how to train. On this laptop its name is `lora-train:local`. |
+| Chat image | The container that serves the page. It is built on top of the train image. Its name is `lora-chat:local`. |
+| Train chart | The Helm package that starts a training job. |
+| Chat chart | The Helm package that starts the chat page. |
+| Langfuse | The page that lists the questions people asked the chat, and the answers. |
+| PostgreSQL | Langfuse's ordinary database: users, projects, and keys. Artifactory has its own, separate one. |
+| Redis | A small fast store Langfuse uses for short-lived work. |
+| ClickHouse | The database Langfuse uses for the questions and answers, because there can be many of them. |
+| ZooKeeper | A helper ClickHouse uses to agree on its data. You do not open it. |
+| MinIO | A file cupboard Langfuse uses for larger stored objects. |
+| Prometheus | Collects numbers from Kubernetes: memory, CPU, whether a program is up. |
+| Grafana | The page that draws those numbers. |
+| Artifactory | The shelf for the two images and the two charts. On this laptop they are ordinary files in one folder. |
+| Artifactory database | Remembers the names and the checksums of those files. |
+| Vault | The lockbox. Passwords live here, each under a named path, and old values are kept. |
+| Secrets operator | Logs into Vault with a Kubernetes identity and copies a value into a Kubernetes secret. The chat then reads that secret the way it always has. |
+
+## 3. How to run it
+
+Do the steps in this order. Each one uses the one before it. Commands are run from this folder.
+
+If this laptop is already set up, skip to section 4 and open the pages. Do not install the training job again. The finished run is named `lora-oncall-kept`.
+
+### Step 1. Turn Kubernetes on
+
+1. Open Docker Desktop.
+2. Go to Settings, then Kubernetes, and enable Kubernetes.
+3. Wait until it says Kubernetes is running.
+4. In a terminal:
+
+```bash
+kubectl config use-context docker-desktop
+kubectl get nodes
+```
+
+You are done when one node named `docker-desktop` is `Ready`.
+
+### Step 2. Build the training image
+
+```bash
+docker build -t lora-train:local .
+```
+
+You are done when `docker image ls lora-train:local` prints a line. This image stays on the Mac. Kubernetes on Docker Desktop can see it.
+
+### Step 3. Build the chat image
+
+The chat image starts from the training image, then adds the web page.
+
+```bash
+docker build -t lora-chat:local -f chat/Dockerfile .
+```
+
+You are done when `docker image ls lora-chat:local` prints a line.
+
+### Step 4. Train, and keep the result
+
+One install is one training run. Pick a new name. Do not reuse `lora-oncall-kept` or `lora-oncall-laptop`.
+
+```bash
+helm install lora-oncall-kept ./charts/lora-train \
+  -f runs/oncall.yaml \
+  --set output.persistence.enabled=true \
+  --set output.persistence.size=2Gi \
+  --set cache.persistence.enabled=true \
+  --set cache.persistence.size=5Gi \
+  --set image.pullPolicy=Never
+```
+
+Watch it:
+
+```bash
+kubectl logs -l app.kubernetes.io/instance=lora-oncall-kept -f
+```
+
+You are done when the log says the held-out facts were found and the job is `Completed`. The add-on is on the output disk, under `/output/lora-oncall-kept/adapter`. Leave this release alone after that. A second install, with a new name, is how you train again.
+
+On this laptop that run has already finished. The disk is `lora-oncall-kept-output`.
+
+### Step 5. Start the chat
+
+```bash
+helm upgrade --install chat ./charts/lora-chat \
+  -f charts/lora-chat/values.yaml \
+  --set image.pullPolicy=Never
+```
+
+The settings file already points the first dropdown entry at the add-on on that disk.
+
+You are done when this address opens and the health line says the model is loaded:
+
+```text
+http://localhost:30080/health
+```
+
+The page itself is http://localhost:30080. The first reply can take a couple of minutes. The model is running on the laptop CPU.
+
+### Step 6. Start Langfuse, then tell the chat where it is
+
+```bash
+helm repo add langfuse https://langfuse.github.io/langfuse-k8s
+helm repo update
+helm upgrade --install lf langfuse/langfuse --version 1.5.36 \
+  --namespace langfuse --create-namespace \
+  -f langfuse-laptop.yaml
+```
+
+Wait until the Langfuse page loads, then point the chat at it:
+
+```bash
+helm upgrade chat ./charts/lora-chat \
+  -f charts/lora-chat/values.yaml \
+  --set image.pullPolicy=Never \
+  --set langfuse.host=http://lf-langfuse-web.langfuse.svc.cluster.local:3000
+```
+
+You are done when http://localhost:30081 shows a login page. After a chat question, that question appears in the Langfuse project.
+
+### Step 7. Start the health page
+
+```bash
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm upgrade --install kps prometheus-community/kube-prometheus-stack \
+  --version 96.2.0 \
+  --namespace monitoring --create-namespace \
+  -f monitoring-laptop.yaml
+```
+
+Grafana is only reachable from inside Kubernetes. Open a tunnel and leave that terminal running:
+
+```bash
+kubectl port-forward -n monitoring svc/kps-grafana 3000:80
+```
+
+You are done when http://localhost:3000 shows the Grafana login.
+
+### Step 8. Start Artifactory and put the packages on the shelf
+
+```bash
+kubectl apply -f jfrog-laptop.yaml
+kubectl rollout status deployment/artifactory -n jfrog --timeout=300s
+```
+
+The first start takes a few minutes. You are done when http://localhost:30082 shows the JFrog login.
+
+This edition of Artifactory stores files. It does not offer a Docker or Helm package type. Upload the two charts and the two images into the built-in folder `example-repo-local`:
+
+```bash
+helm package ./charts/lora-train -d /tmp
+helm package ./charts/lora-chat -d /tmp
+docker save lora-train:local -o /tmp/lora-train-0.1.0.tar
+docker save lora-chat:local -o /tmp/lora-chat-0.1.0.tar
+
+curl -u admin:password -T /tmp/lora-train-0.1.0.tgz \
+  http://127.0.0.1:30083/artifactory/example-repo-local/helm/lora-train-0.1.0.tgz
+curl -u admin:password -T /tmp/lora-chat-0.1.0.tgz \
+  http://127.0.0.1:30083/artifactory/example-repo-local/helm/lora-chat-0.1.0.tgz
+curl -u admin:password -T /tmp/lora-train-0.1.0.tar \
+  http://127.0.0.1:30083/artifactory/example-repo-local/images/lora-train-0.1.0.tar
+curl -u admin:password -T /tmp/lora-chat-0.1.0.tar \
+  http://127.0.0.1:30083/artifactory/example-repo-local/images/lora-chat-0.1.0.tar
+```
+
+In the UI: **Artifactory**, then **Artifacts**, then `example-repo-local`. Open `images` and `helm`.
+
+`scripts/publish-jfrog.sh` is the same idea aimed at a full JFrog server that has Docker and Helm repositories. It needs `JFROG_HOST`, `JFROG_USER`, and `JFROG_TOKEN` in the environment.
+
+### Step 9. Start Vault and put the passwords in it
+
+```bash
+helm repo add hashicorp https://helm.releases.hashicorp.com
+helm repo update
+helm upgrade --install vault hashicorp/vault --version 0.35.0 \
+  --namespace vault --create-namespace \
+  -f vault-laptop.yaml
+helm upgrade --install vault-secrets-operator hashicorp/vault-secrets-operator \
+  --version 1.6.2 \
+  --namespace vault \
+  -f vault-operator-laptop.yaml
+./scripts/vault-bootstrap.sh
+```
+
+You are done when http://localhost:30084 loads and the script prints that Vault is unsealed.
+
+The root token is created once and saved in `vault/laptop.keys`. Print it from this folder:
+
+```bash
+python3 -c 'import json; print(json.load(open("vault/laptop.keys"))["root_token"])'
+```
+
+On the login page choose **Token**, paste that value, and sign in. Then open **Secrets Engines** and the engine named `lora`.
+
+| Path in Vault | What is inside |
+|---|---|
+| `lora/chat/langfuse` | The two keys the chat uses to send a question to Langfuse |
+| `lora/langfuse/app` | The Langfuse admin login and its own keys |
+| `lora/langfuse/postgres` | The Langfuse database password |
+| `lora/langfuse/redis` | The Redis password |
+| `lora/langfuse/clickhouse` | The ClickHouse password |
+| `lora/langfuse/s3` | The MinIO password |
+| `lora/jfrog/artifactory` | The Artifactory admin password, database password, and two key files |
+
+The operator copies `lora/chat/langfuse` into the Kubernetes secret `langfuse-chat-keys`. The chat keeps reading that secret. Langfuse and Artifactory were started with the same passwords that are now also stored in Vault.
+
+On this Docker Desktop the published operator image cannot be started. The script rebuilds that same program as `lora-vault-operator:local` and runs that.
+
+After a restart of the laptop, Vault is sealed. The chat still has the last copy of its keys. Run `./scripts/vault-bootstrap.sh` again. It unseals with the key already in `vault/laptop.keys`.
+
+## 4. Open the pages
+
+Do this after the steps above, or any morning the laptop is already up.
+
+| Page | Address | Sign in | What you should see |
+|---|---|---|---|
+| Chat | http://localhost:30080 | No sign-in | A box and a dropdown. The first entry is the on-call add-on. |
+| Langfuse | http://localhost:30081 | `admin@example.com` / `langfuse-laptop` | The questions that were sent from the chat. |
+| Grafana | http://localhost:3000 | `admin` / `admin` | Charts of memory and CPU. The tunnel from step 7 has to be open. |
+| Artifactory | http://localhost:30082 | `admin` / `password` | Under Artifacts, `example-repo-local`, the folders `images` and `helm`. |
+| Vault | http://localhost:30084 | Method **Token**, value from `vault/laptop.keys` | The engine `lora` and the paths in the table above. |
+
+The Artifactory API, used by the upload commands, is http://localhost:30083.
+
+## 5. A question, from your keyboard to the answer
+
+1. You type in the chat page.
+2. The page sends the text to the chat program.
+3. The program loads Qwen, then adds the small add-on from the disk.
+4. The reply is the original model's answer plus what the add-on learned.
+5. The question and the reply are sent to Langfuse.
+6. Langfuse stores them in ClickHouse, and you can read them on its page.
+
+The dropdown switches models by unloading the current one and loading the next. Only one is in memory at a time.
+
+## 6. Three rules
+
+1. A finished training release is not upgraded. The next sheet is a new Helm name.
+2. The add-on stays on its disk. It is not inside the chat image, and it is not the file in Artifactory.
+3. The root token for Vault stays in `vault/laptop.keys`. That file is not committed.

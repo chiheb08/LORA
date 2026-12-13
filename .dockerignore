@@ -1,0 +1,7 @@
+.git
+.venv
+**/__pycache__
+charts
+runs
+*.md
+lora_tutorial_and_implementation.ipynb

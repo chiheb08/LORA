@@ -1,0 +1,255 @@
+# Artifactory OSS for this laptop. UI is http://localhost:30082.
+# The memory limit stays at 3Gi so it cannot grow into the chat pod.
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jfrog
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: artifactory-keys
+  namespace: jfrog
+type: Opaque
+stringData:
+  master.key: a66ffa61c251b4fff241a5a6e34ea94dc8191986621c7d60426264710495135a
+  join.key: 0c7a24c43a1ee6ddff2354c91dee422a6c175ea621d6cfc95850d478dc4cde29
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: artifactory-postgresql
+  namespace: jfrog
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: hostpath
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: artifactory-postgresql
+  namespace: jfrog
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: artifactory-postgresql
+  template:
+    metadata:
+      labels:
+        app: artifactory-postgresql
+    spec:
+      containers:
+        - name: postgresql
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgresql
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: artifactory
+            - name: POSTGRES_PASSWORD
+              value: artifactory-laptop
+            - name: POSTGRES_DB
+              value: artifactory
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+              subPath: pgdata
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: artifactory-postgresql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: artifactory-postgresql
+  namespace: jfrog
+spec:
+  selector:
+    app: artifactory-postgresql
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: artifactory-data
+  namespace: jfrog
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: hostpath
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: artifactory
+  namespace: jfrog
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: artifactory
+  template:
+    metadata:
+      labels:
+        app: artifactory
+    spec:
+      securityContext:
+        fsGroup: 1030
+      initContainers:
+        - name: keys
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              data=/var/opt/jfrog/artifactory
+              mkdir -p "$data/etc/security"
+              cp /keys/master.key "$data/etc/security/master.key"
+              cp /keys/join.key "$data/etc/security/join.key"
+              if [ ! -s "$data/etc/system.yaml" ]; then
+                printf '%s\n' \
+                  'shared:' \
+                  '  database:' \
+                  '    type: postgresql' \
+                  '    driver: org.postgresql.Driver' \
+                  '    url: "jdbc:postgresql://artifactory-postgresql:5432/artifactory"' \
+                  '    username: artifactory' \
+                  '    password: artifactory-laptop' \
+                  > "$data/etc/system.yaml"
+              fi
+              chown -R 1030:1030 "$data"
+              find "$data" -type d -exec chmod 775 {} \;
+              chmod 640 "$data/etc/security/master.key" "$data/etc/security/join.key"
+              ls -l "$data/etc/security/master.key" "$data/etc/system.yaml"
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/jfrog/artifactory
+            - name: keys
+              mountPath: /keys
+              readOnly: true
+      containers:
+        - name: artifactory
+          image: releases-docker.jfrog.io/jfrog/artifactory-oss:7.117.14
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: artifactory
+              containerPort: 8081
+            - name: router
+              containerPort: 8082
+          env:
+            - name: EXTRA_JAVA_OPTIONS
+              value: "-Xms256m -Xmx512m"
+            - name: JF_SHARED_DATABASE_TYPE
+              value: postgresql
+            - name: JF_SHARED_DATABASE_DRIVER
+              value: org.postgresql.Driver
+            - name: JF_SHARED_DATABASE_URL
+              value: jdbc:postgresql://artifactory-postgresql:5432/artifactory
+            - name: JF_SHARED_DATABASE_USERNAME
+              value: artifactory
+            - name: JF_SHARED_DATABASE_PASSWORD
+              value: artifactory-laptop
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1536Mi
+            limits:
+              memory: 3Gi
+          readinessProbe:
+            httpGet:
+              path: /artifactory/api/system/ping
+              port: artifactory
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 40
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/jfrog/artifactory
+        - name: keys-keep
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              dest=/var/opt/jfrog/artifactory/etc/security
+              while true; do
+                mkdir -p "$dest"
+                if [ ! -s "$dest/master.key" ]; then
+                  cp /keys/master.key "$dest/master.key"
+                  chown 1030:1030 "$dest/master.key"
+                  chmod 640 "$dest/master.key"
+                  echo "restored master.key"
+                fi
+                if [ ! -s "$dest/join.key" ]; then
+                  cp /keys/join.key "$dest/join.key"
+                  chown 1030:1030 "$dest/join.key"
+                  chmod 640 "$dest/join.key"
+                  echo "restored join.key"
+                fi
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/jfrog/artifactory
+            - name: keys
+              mountPath: /keys
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: artifactory-data
+        - name: keys
+          secret:
+            secretName: artifactory-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: artifactory
+  namespace: jfrog
+spec:
+  type: NodePort
+  selector:
+    app: artifactory
+  ports:
+    - name: ui
+      port: 8082
+      targetPort: router
+      nodePort: 30082
+    - name: artifactory
+      port: 8081
+      targetPort: artifactory
+      nodePort: 30083

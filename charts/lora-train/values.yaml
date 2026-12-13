@@ -1,0 +1,81 @@
+# Defaults match the recorded on-call run.
+# Copy runs/oncall.yaml when you want a new model. Change that copy.
+# Do not helm upgrade a finished release. Install a new one.
+
+image:
+  repository: lora-train
+  tag: local
+  pullPolicy: IfNotPresent
+  # Names of imagePullSecrets, if the registry is private.
+  pullSecrets: []
+
+# Which Hugging Face model to download.
+model:
+  id: Qwen/Qwen2.5-0.5B-Instruct
+
+# builtin uses the 12 on-call lines inside the script.
+# inline uses dataset.inline, mounted as /config/data.json.
+dataset:
+  source: builtin
+  inline:
+    train: []
+    val: []
+    held_out: []
+    control: []
+
+lora:
+  r: 8
+  alpha: 16
+  dropout: 0.0
+  learningRate: 0.0005
+  epochs: 8
+  targetModules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+
+# Leave existingSecret empty for a public model.
+# A private model token goes in Vault at lora/train/huggingface, key token.
+# The Job reads the Kubernetes Secret the operator copies from that path.
+huggingface:
+  existingSecret: ""
+  tokenKey: token
+
+# emptyDir disappears when the pod is removed, so the next run downloads again.
+# Set persistence.enabled, or set existingClaim, to keep the download.
+cache:
+  existingClaim: ""
+  persistence:
+    enabled: false
+    size: 5Gi
+    # Empty uses the cluster default storage class.
+    storageClass: ""
+
+# The adapter and report.json are written under /output/<release name>.
+# Turn persistence on when you need those files after the pod exits.
+# The printed before/after is always in the pod log.
+output:
+  existingClaim: ""
+  persistence:
+    enabled: false
+    size: 2Gi
+    storageClass: ""
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 4Gi
+  limits:
+    cpu: "2"
+    memory: 6Gi
+
+gpu:
+  enabled: false
+  count: 1
+
+job:
+  # One retry. A higher number trains the same release again after a failure.
+  backoffLimit: 1
+  # Empty keeps the finished Job so you can still read the log.
+  ttlSecondsAfterFinished:

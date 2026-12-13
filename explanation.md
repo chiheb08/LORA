@@ -153,61 +153,37 @@ You can also open `lora_tutorial_and_implementation.ipynb` and run section 8. Th
 
 ## Training a new model with Helm
 
-Running the script on your laptop is one training. The next model, and the one after that, need the same steps with different settings. Helm is how that stays organized on Kubernetes.
+Running the script on your laptop is one training. The chart `charts/lora-train` is the same script, started as a Kubernetes Job. A values file is what you change for a new model. The build steps, the full parameter list, and a copy-paste sheet are in `charts/lora-train/README.md`.
 
-The chart is the procedure. It knows how to start the job, mount the downloaded model, and save the adapter. A values file is the only thing you write when you want a new model. You do not edit the training script for each idea.
+Build the image once, from this folder:
 
-This folder does not contain the chart yet. The workflow below is the shape to build.
+```bash
+docker build -t lora-train:local .
+```
 
-### One run, one release
+Install the on-call sheet:
 
 ```bash
 helm install lora-oncall-2026-12-10 ./charts/lora-train -f runs/oncall.yaml
 ```
 
-`lora-oncall-2026-12-10` is the release name. Use it once. The next model gets a new values file and a new name. `helm list` then shows every training you have started.
+`lora-oncall-2026-12-10` is the release name. Use it once. Helm rejects a second install of the same name.
 
-Leave a finished release alone. A Kubernetes Job is meant to run and exit. Installing a new release is the way to train again. Reusing the name is rejected, which stops two runs from sharing one identity.
-
-### What you change for a new model
-
-`runs/oncall.yaml` is the whole request:
-
-| Field | Example | What it decides |
-|---|---|---|
-| `baseModel` | `Qwen/Qwen2.5-0.5B-Instruct` | Which model to download |
-| `dataset` | `data/oncall.jsonl` | The practice lines |
-| `lora.r`, `lora.alpha`, `learningRate`, `epochs` | `8`, `16`, `0.0005`, `8` | How the add-on is trained |
-| `outputName` | `lora-oncall-2026-12-10` | Folder for the adapter and the before/after report |
-
-The chart turns that file into three things:
-
-1. A **ConfigMap** with those settings, so the pod reads them instead of hardcoded facts.
-2. A **Job** that runs the same steps as the script: load, ask before, train the add-on, ask after, write the report.
-3. A **cache volume** for the downloaded weights. The first run pays the 1 GB download. The next run on the same cache starts from disk.
-
-The Hugging Face token lives in a Kubernetes Secret. The chart only points at that Secret. The token stays out of the values file, because the values file is committed.
-
-The output path includes the release name. A second run writes to a different folder, so it cannot erase the first adapter.
-
-### After it finishes
-
-Read the report before anyone serves that adapter. The bar for this project is the same as the script: the four on-call facts are present, and `2 + 2` is still 4.
-
-Serving is a second chart, pointed at one finished adapter:
+A new sheet, a different base model, or a different learning rate is a new file and a new name:
 
 ```bash
-helm upgrade --install oncall ./charts/lora-serve --set adapter=lora-oncall-2026-12-10
+cp runs/oncall.yaml runs/billing.yaml
+helm install lora-billing-2026-12-10 ./charts/lora-train -f runs/billing.yaml
 ```
 
-The training Job exits when the script is done. The serve release stays up. A bad training run stays in its own folder until you choose to point the serve release at it.
+In that file, `model.id` is the Hugging Face model. `dataset.source: builtin` keeps the 12 on-call lines. `dataset.source: inline` uses the `train`, `val`, `held_out`, and `control` lists you write in the file. `lora.r`, `lora.alpha`, `lora.learningRate`, and `lora.epochs` are the add-on settings. The defaults are the ones this script used: rank 8, alpha 16, learning rate 0.0005, 8 epochs.
 
-### What goes wrong
+The Job writes the adapter and `report.json` to `/output/` plus the release name. Two releases write two folders. Read the log before you keep an adapter:
 
-- **Same release name twice.** The second `helm install` is rejected. Pick a new name.
-- **Same output folder.** The later Job wins and the earlier adapter is gone. Keep the release name in the path.
-- **The node dies in the middle.** This training is about a minute once the weights are cached, so starting that release again is enough. A run that takes hours needs the Job to save the adapter every epoch, because a killed pod starts from zero.
-- **Memory limit too small.** The script loads the model in float32, about 2 GB of weights plus the extra memory used while training. Set the Job memory from that. A 1 GB limit kills the pod and no report is written.
-- **Cache on the container disk.** The model is downloaded again every time a new pod starts. Put the Hugging Face cache on a volume that outlives the Job.
+```bash
+kubectl logs -l app.kubernetes.io/instance=lora-oncall-2026-12-10 -f
+```
 
-The habit is: copy `runs/oncall.yaml`, change the model and the data, `helm install` with a new name, read the report, and only then point the serve release at that adapter.
+The bar is the same as the laptop run. The held-out facts are present, and `2 + 2` has not been swallowed by the sheet.
+
+By default the output folder disappears with the pod, and the report stays in the log. Set `output.persistence.enabled: true` in the values file when you need the adapter files after the pod exits. Set `cache.persistence.enabled: true` when the next run should reuse the downloaded model. Leave a finished release alone. Install the next idea under a new name.

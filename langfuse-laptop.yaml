@@ -1,0 +1,133 @@
+# Langfuse 1.5.x (app 3.x) sized for this laptop.
+# Helm 3.15 cannot render the 2.x chart. Memory limits stay small so this
+# stack cannot grow into the training pod.
+
+langfuse:
+  salt:
+    value: "bGFuZ2Z1c2UtbGFwdG9wLXNhbHQtdjE="
+  encryptionKey:
+    value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  features:
+    telemetryEnabled: false
+    signUpDisabled: true
+  nextauth:
+    url: http://localhost:30081
+    secret:
+      value: "langfuse-laptop-nextauth-secret"
+  image:
+    pullPolicy: IfNotPresent
+  web:
+    service:
+      type: NodePort
+      nodePort: 30081
+    deployment:
+      strategy:
+        type: Recreate
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+  worker:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 384Mi
+      limits:
+        memory: 768Mi
+  additionalEnv:
+    - name: LANGFUSE_INIT_ORG_ID
+      value: laptop
+    - name: LANGFUSE_INIT_ORG_NAME
+      value: laptop
+    - name: LANGFUSE_INIT_PROJECT_ID
+      value: laptop
+    - name: LANGFUSE_INIT_PROJECT_NAME
+      value: laptop
+    - name: LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+      value: pk-lf-laptop-public
+    - name: LANGFUSE_INIT_PROJECT_SECRET_KEY
+      value: sk-lf-laptop-secret
+    - name: LANGFUSE_INIT_USER_EMAIL
+      value: admin@example.com
+    - name: LANGFUSE_INIT_USER_NAME
+      value: admin
+    - name: LANGFUSE_INIT_USER_PASSWORD
+      value: langfuse-laptop
+
+postgresql:
+  host: lf-postgresql
+  auth:
+    password: langfuse-laptop-pg
+  primary:
+    persistence:
+      size: 2Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+
+redis:
+  host: lf-redis-primary
+  auth:
+    password: langfuse-laptop-redis
+  primary:
+    extraFlags:
+      - "--maxmemory-policy noeviction"
+      - "--maxmemory 64mb"
+    persistence:
+      size: 1Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+clickhouse:
+  host: lf-clickhouse
+  auth:
+    password: langfuse-laptop-ch
+  replicaCount: 1
+  resourcesPreset: nano
+  persistence:
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 200m
+      memory: 1Gi
+    limits:
+      memory: 2560Mi
+  # Stay under the container limit so a merge fails a query instead of killing the process.
+  extraOverrides: |
+    <clickhouse>
+      <max_server_memory_usage>2147483648</max_server_memory_usage>
+    </clickhouse>
+  zookeeper:
+    replicaCount: 1
+    resourcesPreset: nano
+    persistence:
+      size: 1Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+
+s3:
+  endpoint: http://lf-s3:9000
+  auth:
+    rootPassword: langfuse-laptop-minio
+  mode: standalone
+  persistence:
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi

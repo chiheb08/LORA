@@ -1,0 +1,14 @@
+# Image settings for a training release that pulls from JFrog.
+# Use with the run file. Do not put the token in this file.
+#
+#   helm install lora-oncall-2 charts/lora-train \
+#     -f runs/oncall.yaml -f runs/jfrog-train.yaml
+#
+# Replace the host, then match image.tag to the tag you published.
+
+image:
+  repository: jfrog.example/docker/lora-train
+  tag: 0.1.0
+  pullPolicy: IfNotPresent
+  pullSecrets:
+    - jfrog-pull

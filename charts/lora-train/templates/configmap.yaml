@@ -1,0 +1,22 @@
+{{- if ne .Values.dataset.source "builtin" }}
+{{- if ne .Values.dataset.source "inline" }}
+{{- fail "dataset.source must be builtin or inline" }}
+{{- end }}
+{{- end }}
+{{- if and (eq .Values.dataset.source "inline") (not .Values.dataset.inline.train) }}
+{{- fail "dataset.source is inline, so dataset.inline.train must contain [question, answer] pairs" }}
+{{- end }}
+{{- if not .Values.model.id }}
+{{- fail "model.id is empty" }}
+{{- end }}
+{{- if eq .Values.dataset.source "inline" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "lora-train.fullname" . }}-data
+  labels:
+    {{- include "lora-train.labels" . | nindent 4 }}
+data:
+  data.json: |
+{{ .Values.dataset.inline | toJson | indent 4 }}
+{{- end }}

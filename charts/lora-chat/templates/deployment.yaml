@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "lora-chat.fullname" . }}
+  labels:
+    {{- include "lora-chat.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "lora-chat.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "lora-chat.selectorLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        fsGroup: 1000
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: chat
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsUser: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: MODELS_FILE
+              value: /config/models.json
+            - name: HF_HOME
+              value: /cache/huggingface
+            - name: HF_HUB_DISABLE_PROGRESS_BARS
+              value: "1"
+            {{- if .Values.langfuse.host }}
+            - name: LANGFUSE_HOST
+              value: {{ .Values.langfuse.host | quote }}
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.langfuse.existingSecret }}
+                  key: {{ .Values.langfuse.publicKeyKey }}
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.langfuse.existingSecret }}
+                  key: {{ .Values.langfuse.secretKeyKey }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: models
+              mountPath: /config
+              readOnly: true
+            - name: cache
+              mountPath: /cache
+            {{- if and .Values.adapter .Values.adapter.existingClaim }}
+            - name: adapter
+              mountPath: {{ .Values.adapter.mountPath }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: models
+          configMap:
+            name: {{ include "lora-chat.fullname" . }}-models
+        - name: cache
+          emptyDir: {}
+        {{- if and .Values.adapter .Values.adapter.existingClaim }}
+        - name: adapter
+          persistentVolumeClaim:
+            claimName: {{ .Values.adapter.existingClaim }}
+            readOnly: true
+        {{- end }}

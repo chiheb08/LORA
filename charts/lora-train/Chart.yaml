@@ -1,0 +1,6 @@
+apiVersion: v2
+name: lora-train
+description: One LoRA training run. Install a new release for each new model.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

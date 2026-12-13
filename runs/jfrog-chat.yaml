@@ -1,0 +1,14 @@
+# Image settings for the chat release when the image is in JFrog.
+# The adapter disk and the model list stay in the chart values.
+#
+#   helm upgrade chat charts/lora-chat \
+#     -f charts/lora-chat/values.yaml -f runs/jfrog-chat.yaml
+#
+# Replace the host, then match image.tag to the tag you published.
+
+image:
+  repository: jfrog.example/docker/lora-chat
+  tag: 0.1.0
+  pullPolicy: IfNotPresent
+  pullSecrets:
+    - jfrog-pull

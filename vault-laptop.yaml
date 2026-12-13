@@ -1,0 +1,29 @@
+# Vault for this laptop. One node, file storage on a PVC, UI on
+# http://localhost:30084. The injector stays off. The operator in
+# vault-operator-laptop.yaml copies secrets into Kubernetes Secrets.
+
+injector:
+  enabled: false
+
+server:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  dataStorage:
+    enabled: true
+    size: 1Gi
+    storageClass: hostpath
+  authDelegator:
+    enabled: true
+  readinessProbe:
+    enabled: true
+    path: "/v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204"
+
+ui:
+  enabled: true
+  serviceType: NodePort
+  serviceNodePort: 30084
+  externalPort: 8200

@@ -1,0 +1,15 @@
+Training release {{ .Release.Name }} is installed.
+
+Follow the log:
+  kubectl logs -l app.kubernetes.io/instance={{ .Release.Name }} -f
+
+The script writes the adapter and report.json to /output/{{ .Release.Name }}.
+{{- if or .Values.output.persistence.enabled .Values.output.existingClaim }}
+
+That folder is on PVC {{ if .Values.output.existingClaim }}{{ .Values.output.existingClaim }}{{ else }}{{ include "lora-train.fullname" . }}-output{{ end }}, so it stays after the pod exits.
+{{- else }}
+
+Output persistence is off. The folder is deleted with the pod. The before/after text stays in the log. Set output.persistence.enabled to true when you need the adapter files.
+{{- end }}
+
+A new model is a new values file and a new release name. Leave this release as it is.

@@ -1,0 +1,25 @@
+# Vault Secrets Operator. It logs into Vault with a ServiceAccount and
+# writes Kubernetes Secrets. The chat and the train Job keep reading
+# those Secrets. They do not talk to Vault themselves.
+
+controller:
+  kubeRbacProxy:
+    resources:
+      requests:
+        cpu: 5m
+        memory: 32Mi
+      limits:
+        memory: 64Mi
+  manager:
+    # Docker Desktop stores the tag's index as a 0-byte image and then
+    # refuses to start it. The arm64 manifest is the one that runs.
+    image:
+      repository: hashicorp/vault-secrets-operator
+      tag: 1.6.2
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi

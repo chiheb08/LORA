@@ -1,0 +1,21 @@
+{{- if and .Values.cache.persistence.enabled (not .Values.cache.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "lora-train.fullname" . }}-cache
+  labels:
+    {{- include "lora-train.labels" . | nindent 4 }}
+spec:
+  {{- include "lora-train.claimSpec" .Values.cache.persistence | nindent 2 }}
+{{- end }}
+{{- if and .Values.output.persistence.enabled (not .Values.output.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "lora-train.fullname" . }}-output
+  labels:
+    {{- include "lora-train.labels" . | nindent 4 }}
+spec:
+  {{- include "lora-train.claimSpec" .Values.output.persistence | nindent 2 }}
+{{- end }}

@@ -1,0 +1,111 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "lora-train.fullname" . }}
+  labels:
+    {{- include "lora-train.labels" . | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.job.backoffLimit }}
+  {{- if .Values.job.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ .Values.job.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "lora-train.selectorLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        fsGroup: 1000
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: train
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsUser: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          env:
+            - name: MODEL_ID
+              value: {{ .Values.model.id | quote }}
+            - name: LORA_R
+              value: {{ .Values.lora.r | quote }}
+            - name: LORA_ALPHA
+              value: {{ .Values.lora.alpha | quote }}
+            - name: LORA_DROPOUT
+              value: {{ .Values.lora.dropout | quote }}
+            - name: LEARNING_RATE
+              value: {{ .Values.lora.learningRate | quote }}
+            - name: EPOCHS
+              value: {{ .Values.lora.epochs | quote }}
+            - name: LORA_TARGET_MODULES
+              value: {{ join "," .Values.lora.targetModules | quote }}
+            - name: OUTPUT_DIR
+              value: {{ printf "/output/%s" .Release.Name | quote }}
+            - name: HF_HOME
+              value: /cache/huggingface
+            - name: HF_HUB_DISABLE_PROGRESS_BARS
+              value: "1"
+            {{- if .Values.huggingface.existingSecret }}
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.huggingface.existingSecret }}
+                  key: {{ .Values.huggingface.tokenKey }}
+            {{- end }}
+            {{- if eq .Values.dataset.source "inline" }}
+            - name: DATA_FILE
+              value: /config/data.json
+            {{- end }}
+          resources:
+            requests:
+              {{- toYaml .Values.resources.requests | nindent 14 }}
+            limits:
+              {{- if .Values.resources.limits }}
+              {{- toYaml .Values.resources.limits | nindent 14 }}
+              {{- end }}
+              {{- if .Values.gpu.enabled }}
+              nvidia.com/gpu: {{ .Values.gpu.count }}
+              {{- end }}
+          volumeMounts:
+            - name: cache
+              mountPath: /cache
+            - name: output
+              mountPath: /output
+            {{- if eq .Values.dataset.source "inline" }}
+            - name: data
+              mountPath: /config
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: cache
+          {{- if .Values.cache.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.cache.existingClaim }}
+          {{- else if .Values.cache.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "lora-train.fullname" . }}-cache
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: output
+          {{- if .Values.output.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.output.existingClaim }}
+          {{- else if .Values.output.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "lora-train.fullname" . }}-output
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if eq .Values.dataset.source "inline" }}
+        - name: data
+          configMap:
+            name: {{ include "lora-train.fullname" . }}-data
+        {{- end }}

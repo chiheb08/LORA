@@ -2,7 +2,7 @@
 
 This laptop runs a small chat model. The model already knows ordinary things. It does not know a private on-call sheet, so we teach a thin add-on that sheet, then ask it questions in a web page. Around that page sit the tools that store the packages, the passwords, the questions people asked, and the health of the machine.
 
-Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up.
+Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up. Section 7 explains `values.schema.json`, the rule file some Helm charts ship next to their settings.
 
 ## 1. Every piece, in one picture
 
@@ -349,3 +349,73 @@ The dropdown switches models by unloading the current one and loading the next. 
 1. A finished training release is not upgraded. The next sheet is a new Helm name.
 2. The add-on stays on its disk. It is not inside the chat image, and it is not the file in Artifactory.
 3. The root token for Vault stays in `vault/laptop.keys`. That file is not committed.
+
+## 7. What `values.schema.json` means
+
+Some charts include a file named `values.schema.json`. The two charts in this folder, `lora-train` and `lora-chat`, do not. This section is for the day you open a chart that does.
+
+A chart keeps its settings in `values.yaml`. That file is the list of knobs and their defaults: how much memory, which image, how many copies. You override a knob with `-f` or `--set` when you install.
+
+`values.schema.json` is the rule sheet for those knobs. The format is JSON Schema. It names the fields, the type of each field (text, number, true or false), which fields are required, and sometimes a minimum or a list of allowed words.
+
+Helm reads the rule sheet on the machine where you run the command. The check runs for `helm install`, `helm upgrade`, `helm template`, and `helm lint`. The cluster receives the result only after the check passes.
+
+```mermaid
+flowchart LR
+  values[Your settings]
+  schema[values.schema.json]
+  check[Helm checks the settings]
+  yaml[Kubernetes YAML]
+  cluster[The cluster]
+
+  values --> check
+  schema --> check
+  check --> yaml
+  yaml --> cluster
+```
+
+When a setting breaks a rule, Helm prints the field name and stops. The cluster stays as it was. A new pod is not created. A running pod is left in place.
+
+### A small example
+
+This example is for reading. It is not a file in this repo.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["replicaCount"],
+  "properties": {
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}
+```
+
+`replicaCount: 2` passes. `replicaCount: "two"` fails, because the rule asks for a whole number. `replicaCount: 0` fails, because the minimum is 1.
+
+### Updating a chart that has this file
+
+The chart files stay editable. The rule sheet limits the settings you may pass on the command line.
+
+When you install someone else's chart, you change the settings. Helm applies the install or the upgrade when those settings match the rules. A mismatch stops at the Helm command. You correct the setting and run the command again.
+
+When you edit the chart yourself, a new knob is three edits in the same chart version:
+
+1. A default in `values.yaml`.
+2. A use of that field in a template, so the running program actually sees it.
+3. A rule in `values.schema.json`, so the new field is legal and its type is fixed.
+
+Then raise the chart version. People who install that version are checked against the new rules. People who stay on the previous version keep the previous rules.
+
+### What goes wrong in practice
+
+- A typo in a field name. If the schema sets `additionalProperties` to false, Helm rejects the unknown name before anything is applied. If extra fields are allowed, Helm ignores the typo. The real field keeps its default. The program starts, looks healthy, and still has the old setting.
+- A required field with no default. Every install that leaves it out fails at the Helm command, before a pod exists.
+- A number written as text. In YAML, `epochs: "8"` is text, because of the quotes. If the schema says `epochs` is an integer, Helm rejects it. The templates never run. A memory size such as `"4Gi"` is text on purpose, and its rule should say text.
+- The schema and the templates can drift. The schema can call a field a number while a template places that field where Kubernetes expects text. The Helm check passes. The pod fails later, when Kubernetes or the program reads the rendered file. The schema checks the settings you typed. Agreement between the schema and the templates is a review you do in the same change.
+- A subchart can carry its own `values.schema.json`. Helm checks the parent chart with the parent file and each subchart with its own file. A failure names the subchart. The parent settings can still be valid.
+
+The charts in this repo are checked by reading `values.yaml` and the templates. A wrong type can reach the cluster. The training chart still refuses an empty practice list inside the template, which is a separate check, written in the chart itself.

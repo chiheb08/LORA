@@ -171,6 +171,10 @@ Do this when the model, the sheet, or the LoRA settings should be different from
 
 The output folder is `/output/` plus the release name. Two releases never write the same folder.
 
+## values.schema.json
+
+This chart does not include that file. When a chart does, Helm treats it as the rule sheet for `values.yaml`: field names, types, and required keys. Helm checks your settings on install and upgrade, and it applies the release when the settings match. The full explanation, including how to add a new setting, is section 7 of `GUIDE.md`.
+
 ## What goes wrong
 
 - **Same release name twice.** Helm rejects the second install. Pick a new name.

@@ -2,7 +2,7 @@
 
 This laptop runs a small chat model. The model already knows ordinary things. It does not know a private on-call sheet, so we teach a thin add-on that sheet, then ask it questions in a web page. Around that page sit the tools that store the packages, the passwords, the questions people asked, and the health of the machine.
 
-Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up. Section 7 explains `values.schema.json`, the rule file some Helm charts ship next to their settings.
+Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up. Section 7 explains `values.schema.json`, the rule file some Helm charts ship next to their settings. Section 8 explains which kinds of practice data LoRA can learn, and when to use each one.
 
 ## 1. Every piece, in one picture
 
@@ -419,3 +419,22 @@ Then raise the chart version. People who install that version are checked agains
 - A subchart can carry its own `values.schema.json`. Helm checks the parent chart with the parent file and each subchart with its own file. A failure names the subchart. The parent settings can still be valid.
 
 The charts in this repo are checked by reading `values.yaml` and the templates. A wrong type can reach the cluster. The training chart still refuses an empty practice list inside the template, which is a separate check, written in the chart itself.
+
+## 8. Which practice data LoRA can learn
+
+LoRA is the small notebook. The original model is the employee who already knows the job, and whose notes stay locked. The dataset is what you ask that employee to copy into the notebook. The notebook picks up whatever the pile repeats. A question-answer sheet is one pile. It is the pile this project uses. Other piles work with the same kind of notebook.
+
+The notebook here is about 0.22% of the model's numbers. It has room for a short habit, a short sheet, or a short style. A habit shows up only when the examples repeat it.
+
+| Practice data | Use it when | Why it fits | Analogy |
+|---|---|---|---|
+| Question and answer | The model must answer private facts it never saw: an error code, a price, an on-call name. | The question is shown as context. Only the answer is scored, so the notebook is pushed to say that reply when a similar question arrives. | Flash cards. The front is the question. The back is the sentence you want said out loud. |
+| Plain text | You want a house style: status updates, release notes, the wording of one team. | Every next word is scored. Phrases and facts that keep showing up in the pile become the likely next words. | Reading a drawer of someone's old emails until your own emails start to sound like theirs. |
+| An instruction, then the reply | You want "summarize this", "rewrite this more politely", or "mark this ticket as billing or outage". | Same split as a question and an answer. The instruction stays on the table. The reply is the part that is graded. | A paper form. The task is printed at the top. You grade only what was written in the blank. |
+| A conversation of several turns | A support chat has to follow a script across more than one message. | The model sees the conversation so far and is scored on the next reply from the assistant. | A phone-call rehearsal. You practice your line after the customer has already spoken. |
+| Code | The model should finish a function the way one codebase finishes it. | The file so far is the prompt. The following lines are scored, so the notebook copies the patterns those files repeat. | Someone starts a sentence and you write the rest. The sentence is a function. |
+| Example pictures | An image model should pick up a face, a product, or a drawing style. | The same small add-on is attached to an image model and practiced on those pictures. | A camera preset. The camera stays the same. New photos come out looking like the sample set. |
+
+This repo is the flash-card row. Each training row is one question and the full answer. The check rows store a short marker, such as `harbor-standby`, that must show up in the reply. A drawer of emails, a code repository, or a folder of pictures needs the example builder in `lora_real_llm_demo.py` changed first. The add-on itself stays the same idea.
+
+If every card in the pile says "page mira", the employee starts to page mira when you ask what 2 + 2 is. That happened on the recorded run. Keep a few ordinary questions out of the pile and read them after training. They tell you whether the notebook stayed on its subject.

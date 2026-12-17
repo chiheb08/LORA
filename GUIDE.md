@@ -2,7 +2,7 @@
 
 This laptop runs a small chat model. The model already knows ordinary things. It does not know a private on-call sheet, so we teach a thin add-on that sheet, then ask it questions in a web page. Around that page sit the tools that store the packages, the passwords, the questions people asked, and the health of the machine.
 
-Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up. Section 7 explains `values.schema.json`, the rule file some Helm charts ship next to their settings. Section 8 explains which kinds of practice data LoRA can learn, and when to use each one.
+Read this file from top to bottom. Section 1 is the picture. Section 2 says what each box is. Section 3 is the order you start things. Section 4 is what you open in the browser once they are up. Section 7 explains `values.schema.json`, the rule file some Helm charts ship next to their settings. Section 8 explains which kinds of practice data LoRA can learn, and when to use each one. Section 9 is the sequence from the download to the new answer.
 
 ## 1. Every piece, in one picture
 
@@ -438,3 +438,57 @@ The notebook here is about 0.22% of the model's numbers. It has room for a short
 This repo is the flash-card row. Each training row is one question and the full answer. The check rows store a short marker, such as `harbor-standby`, that must show up in the reply. A drawer of emails, a code repository, or a folder of pictures needs the example builder in `lora_real_llm_demo.py` changed first. The add-on itself stays the same idea.
 
 If every card in the pile says "page mira", the employee starts to page mira when you ask what 2 + 2 is. That happened on the recorded run. Keep a few ordinary questions out of the pile and read them after training. They tell you whether the notebook stayed on its subject.
+
+## 9. From the download to the new answer
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant Job as Training job
+  participant HF as Hugging Face
+  participant Cache as Model disk
+  participant Out as Add-on disk
+  participant Chat as Chat page
+  participant LF as Langfuse
+
+  Job->>HF: Download Qwen2.5-0.5B-Instruct when the model disk is empty
+  HF-->>Cache: About 1 GB of weights
+  Cache-->>Job: Tokenizer and the frozen model
+  Job->>Job: Ask the four held-out questions, plus 2 + 2 and the capital of France
+  Note over Job: These replies are the before column. The adapter does not exist yet.
+  Job->>Job: Attach an empty adapter on q, k, v, and o
+  loop Up to 8 epochs
+    Job->>Job: Practice the 12 answers. Score only the answer tokens.
+    Job->>Job: Ask the four check questions and the two ordinary questions
+    Job->>Job: Keep this pass in memory when it is the best so far
+  end
+  Job->>Job: Put the best pass back into the model
+  Job->>Job: Ask the same questions again and print the new answers
+  Job->>Out: Write adapter_model.safetensors, adapter_config.json, and report.json
+  Note over Chat: The chat page starts later and reads that folder
+  Chat->>Cache: Load the same Qwen model
+  Chat->>Out: Read the adapter folder
+  You->>Chat: Type a question
+  Chat->>Chat: Add the on-call instruction, then write the reply
+  Chat-->>You: The new answer
+  Chat->>LF: Store the question and the answer
+```
+
+The same steps, in the order the programs run them:
+
+1. The training job asks Hugging Face for `Qwen/Qwen2.5-0.5B-Instruct`. The files land on the model disk. A later run reads that disk and skips the download.
+2. The job loads the tokenizer and the frozen model into memory, in float32, on the CPU of this laptop.
+3. It asks the four held-out questions, plus `2 + 2` and the capital of France. These replies are saved as the before column.
+4. It attaches an empty adapter to the attention layers `q_proj`, `k_proj`, `v_proj`, and `o_proj`. Rank 8, alpha 16. The original weights stay locked.
+5. It turns the 12 practice rows into examples. The question is the prompt. Only the answer tokens are scored.
+6. For each epoch, up to 8, it practices those 12 answers, then asks the four check questions and the two ordinary questions.
+7. It keeps a copy of the adapter weights in memory when that epoch is the best so far. On the recorded run that copy was epoch 7.
+8. It can stop before epoch 8, once every check fact is present and the ordinary questions have stayed ordinary.
+9. It puts that best copy back into the model.
+10. It asks the held-out questions and the ordinary questions again, and prints the new answers.
+11. It writes the folder on the add-on disk: `adapter_model.safetensors`, `adapter_config.json`, the tokenizer files, and `report.json` beside the folder. Then the job exits.
+12. When the chat page starts, it loads the same Qwen model from the model disk, then reads the adapter folder from the add-on disk.
+13. You type a question.
+14. This dropdown entry has an adapter, so the chat adds the on-call instruction: reply in three lines, labeled CODE, MEANING, and ACTION.
+15. The original model plus the adapter writes the reply, up to 120 new tokens, and the page shows it to you one piece at a time.
+16. The chat sends the question and the answer to Langfuse. A failure there is printed and the answer you already received stays on the page.

@@ -1,6 +1,6 @@
 # LoRA on a real language model
 
-The full guide, written so anyone can follow it, is [GUIDE.md](GUIDE.md). It starts with a picture of every piece, a short definition of each one, then the order to start the laptop: train, chat, Langfuse, Grafana, Artifactory, Vault. Section 7 explains `values.schema.json`. Section 8 explains which kinds of practice data LoRA can learn, and when to use each one.
+The full guide, written so anyone can follow it, is [GUIDE.md](GUIDE.md). It starts with a picture of every piece, a short definition of each one, then the order to start the laptop: train, chat, Langfuse, Grafana, Artifactory, Vault. Section 7 explains `values.schema.json`. Section 8 explains which kinds of practice data LoRA can learn. Section 9 is the sequence from the download to the new answer.
 
 A frozen copy of [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) learns a four-line on-call sheet. The original weights stay locked. A small add-on (LoRA) is the only thing training is allowed to change.
 
